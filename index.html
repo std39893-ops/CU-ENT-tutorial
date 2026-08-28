@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1020" />
+  <meta name="description" content="CU-ENT AI Tutor — ระบบติวสอบวัดความรู้ความถนัดทางวิศวกรรมศาสตร์และเทคโนโลยี" />
+  <title>CU-ENT AI Tutor</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&family=Prompt:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-bg"></div>
+  <div id="toast" class="toast" aria-live="polite"></div>
+
+  <section id="authView" class="auth-shell">
+    <div class="auth-glow glow-a"></div>
+    <div class="auth-glow glow-b"></div>
+    <div class="auth-card glass">
+      <div class="brand-block center">
+        <div class="logo-mark">CU</div>
+        <div>
+          <div class="eyebrow">AI-POWERED EXAM PREP</div>
+          <h1>CU-ENT <span>AI TUTOR</span></h1>
+          <p>ติวแบบรู้จุดอ่อน • ฝึกแบบปรับระดับ • วางแผนตามเวลาที่เหลือ</p>
+        </div>
+      </div>
+      <div class="auth-tabs" role="tablist" aria-label="บัญชีผู้ใช้">
+        <button type="button" id="loginTab" class="auth-tab active">เข้าสู่ระบบ</button>
+        <button type="button" id="signupTab" class="auth-tab">สมัครสมาชิก</button>
+      </div>
+      <form id="loginForm" class="auth-form">
+        <label id="nameField">ชื่อที่ใช้ในระบบ<input id="nameInput" minlength="2" maxlength="30" placeholder="เช่น สิทธินนท์" /></label>
+        <label>อีเมล<input id="emailInput" type="email" autocomplete="email" required placeholder="you@example.com" /></label>
+        <label>รหัสผ่าน<input id="passwordInput" type="password" autocomplete="new-password" required minlength="6" placeholder="อย่างน้อย 6 ตัวอักษร" /></label>
+        <label>วันสอบ (ถ้าทราบ)<input id="examDateInput" type="date" /></label>
+        <div class="auth-mode" id="authModeNote"><i data-lucide="shield-check"></i><span>ระบบจะผูกข้อมูลการเรียนกับบัญชีอีเมลแยกจากผู้ใช้อื่น และตรวจสอบว่าโดเมนอีเมลเป็นของจริง ไม่ใช่อีเมลทิ้ง</span></div>
+        <button id="authSubmit" class="btn btn-primary btn-lg" type="submit"><i data-lucide="log-in"></i> เข้าสู่ระบบ</button>
+      </form>
+      <div class="auth-note"><i data-lucide="mail-check"></i> ระบบเช็คว่าโดเมนอีเมลรับจดหมายได้จริง (MX record) และไม่ใช่โดเมนอีเมลทิ้ง/ชั่วคราว</div>
+    </div>
+  </section>
+
+  <div id="appView" class="app-shell hidden">
+    <aside class="sidebar glass">
+      <div class="sidebar-top">
+        <div class="brand-mini">
+          <div class="logo-mark small">CU</div>
+          <div><b>CU-ENT</b><span>AI Tutor</span></div>
+        </div>
+        <button id="collapseSide" class="icon-btn" aria-label="ย่อเมนู"><i data-lucide="panel-left"></i></button>
+      </div>
+      <nav class="nav" id="nav">
+        <button data-page="dashboard" class="nav-item active"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
+        <button data-page="diagnostic" class="nav-item"><i data-lucide="scan-search"></i><span>วัดระดับ</span><em>START</em></button>
+        <button data-page="adaptive" class="nav-item"><i data-lucide="brain-circuit"></i><span>Adaptive Quiz</span></button>
+        <button data-page="mock" class="nav-item"><i data-lucide="timer-reset"></i><span>Mock Exam</span></button>
+        <button data-page="tutor" class="nav-item"><i data-lucide="bot"></i><span>AI Tutor</span></button>
+        <button data-page="plan" class="nav-item"><i data-lucide="calendar-days"></i><span>Study Plan</span></button>
+        <button data-page="analytics" class="nav-item"><i data-lucide="chart-no-axes-combined"></i><span>Analytics</span></button>
+        <button data-page="topics" class="nav-item"><i data-lucide="book-open-check"></i><span>คลังความรู้</span></button>
+        <button data-page="settings" class="nav-item"><i data-lucide="settings-2"></i><span>ตั้งค่า AI</span></button>
+      </nav>
+      <div class="side-profile glass-soft">
+        <div class="avatar" id="sideAvatar">S</div>
+        <div class="profile-text"><b id="sideName">ผู้เรียน</b><span id="sideGoal">ยังไม่เข้าสู่ระบบ</span></div>
+        <button id="logoutBtn" class="icon-btn" title="ออกจากระบบ"><i data-lucide="log-out"></i></button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="mobileMenu" class="icon-btn mobile-only"><i data-lucide="menu"></i></button>
+        <div class="topbar-title"><div class="eyebrow" id="pageEyebrow">YOUR COMMAND CENTER</div><h2 id="pageTitle">Dashboard</h2></div>
+        <div class="top-actions">
+          <div class="countdown-chip"><i data-lucide="hourglass"></i><span id="daysLeft">—</span><small>วันก่อนสอบ</small></div>
+          <button id="dailyBtn" class="btn btn-ghost"><i data-lucide="wand-sparkles"></i> สร้างโจทย์วันนี้</button>
+          <button class="avatar avatar-button" id="topAvatar">S</button>
+        </div>
+      </header>
+
+      <div id="content" class="content"></div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal hidden"><div class="modal-backdrop"></div><div class="modal-card glass" id="modalCard"></div></div>
+  <script src="app.js"></script>
+</body>
+</html>
