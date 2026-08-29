@@ -12,7 +12,41 @@ const TOPICS = {
   'การเขียนแบบ':['มุมมองภาพ','Orthographic','Isometric','มาตราส่วน','สัญลักษณ์งานเขียนแบบ'],
   'พื้นฐานวิศวกรรม':['ตรรกะและปัญหาเชาวน์','เครื่องมือช่าง','วัสดุและกระบวนการ','ความปลอดภัย','ความรู้วิศวกรรมรอบตัว']
 };
-const state = {page:'dashboard', quiz:null, chart:null, logged:false};
+const state = {page:'dashboard', quiz:null, chart:null, logged:false, tutorLastTopic:null};
+// ผู้ใช้เลือกวิชา/หัวข้อเองได้อิสระสำหรับ Adaptive Quiz — ถ้าไม่เลือกอะไรเลย (null,null) ให้ AI แนะนำอัตโนมัติเหมือนเดิม
+let adaptiveFilter = {subject:null, topic:null};
+
+// สูตร/หลักการหลักต่อหัวข้อ ใช้โดย local Tutor Engine (ฟรี ไม่ต้องมี backend)
+const FORMULAS = {
+  'จำนวนและพีชคณิต':['a² − b² = (a − b)(a + b)','การแก้สมการเชิงเส้น: ย้ายข้างแล้วหารด้วยสัมประสิทธิ์ของตัวแปร'],
+  'ฟังก์ชัน':['f(x) หาค่าโดยแทนค่า x ตามนิยามของฟังก์ชัน'],
+  'การวัดและเรขาคณิต':['พื้นที่สี่เหลี่ยมผืนผ้า = กว้าง × ยาว','พื้นที่วงกลม = πr²'],
+  'สถิติและความน่าจะเป็น':['ค่าเฉลี่ย = ผลรวมข้อมูล ÷ จำนวนข้อมูล','ความน่าจะเป็น = จำนวนผลลัพธ์ที่ต้องการ ÷ จำนวนผลลัพธ์ทั้งหมด'],
+  'แคลคูลัส':['power rule: d(xⁿ)/dx = n·xⁿ⁻¹'],
+  'กลศาสตร์':['F = ma','v = u + at','s = ut + ½at²','v² = u² + 2as'],
+  'คลื่นและแสง':['v = fλ (ความเร็วคลื่น = ความถี่ × ความยาวคลื่น)'],
+  'ไฟฟ้า':['I = V/R (กฎของโอห์ม)','P = VI (กำลังไฟฟ้า)'],
+  'แม่เหล็ก':['EMF เหนี่ยวนำแปรผันตามอัตราการเปลี่ยนแปลงฟลักซ์แม่เหล็ก'],
+  'อุณหพลศาสตร์':['ΔU = Q − W (กฎข้อที่หนึ่งของอุณหพลศาสตร์)','ที่ปริมาตรคงที่ P แปรผันตรงกับ T'],
+  'อะตอมและตารางธาตุ':['เลขอะตอม = จำนวนโปรตอนในนิวเคลียส'],
+  'สมการเคมี':['ดุลสมการโดยทำให้จำนวนอะตอมแต่ละธาตุเท่ากันทั้งสองข้าง'],
+  'ปริมาณสาร':['mol = มวล (g) ÷ มวลโมลาร์ (g/mol)','จำนวนอนุภาค = mol × 6.02×10²³'],
+  'สมดุลและกรดเบส':['pH < 7 → กรด, pH = 7 → กลาง, pH > 7 → เบส'],
+};
+// คำที่คนพิมพ์จริงมักไม่ตรงชื่อหัวข้อเป๊ะ ๆ เลยแมปคำถามพบบ่อย → หัวข้อ
+const FORMULA_KEYWORDS = {
+  'ความเร็ว':'กลศาสตร์','ความเร่ง':'กลศาสตร์','แรง':'กลศาสตร์',
+  'กระแส':'ไฟฟ้า','โวลต์':'ไฟฟ้า','ความต้านทาน':'ไฟฟ้า','วงจร':'ไฟฟ้า',
+  'ความยาวคลื่น':'คลื่นและแสง','ความถี่':'คลื่นและแสง',
+  'โมล':'ปริมาณสาร','ph':'สมดุลและกรดเบส','กรดเบส':'สมดุลและกรดเบส',
+  'อนุพันธ์':'แคลคูลัส','พื้นที่':'การวัดและเรขาคณิต','ความน่าจะเป็น':'สถิติและความน่าจะเป็น','ค่าเฉลี่ย':'สถิติและความน่าจะเป็น',
+};
+function findTopicInText(text){
+  const low=text.toLowerCase();
+  for(const t of Object.keys(FORMULAS)) if(low.includes(t.toLowerCase())) return t;
+  for(const [kw,t] of Object.entries(FORMULA_KEYWORDS)) if(low.includes(kw)) return t;
+  return null;
+}
 
 function defaultData(email=''){
   return {name:'',email,examDate:'',createdAt:Date.now(),history:[],topicStats:{},confidenceStats:{},plan:[],aiEndpoint:'',useRemoteAI:false,emailDomainOk:false};
@@ -95,7 +129,26 @@ function showAuthStatus(msg,kind='info'){
 
 // ---------- Question engine ----------
 let seedCounter=0;
-function mc(id,subject,topic,q,opts,answer,exp,difficulty='ปานกลาง'){return {id,subject,topic,q,opts,answer,exp,difficulty}}
+// กันตัวเลือกซ้ำ: ตัวเลือกแรก (index 0) คือคำตอบที่ถูกเสมอตามธรรมเนียมของไฟล์นี้ จึงไม่แตะ
+// ตัวเลือกถัดไปถ้าซ้ำกับตัวที่เจอมาก่อน จะขยับ "ตัวเลขท้ายสุด" ในสตริงนั้นให้ไม่ชนกัน (คงหน่วย/ข้อความเดิมไว้)
+function bumpNumeric(str, salt){
+  const nums = str.match(/-?\d+(\.\d+)?/g);
+  if(!nums) return str + ' ';
+  const last = nums[nums.length - 1];
+  const lastIndex = str.lastIndexOf(last);
+  const bumped = +(parseFloat(last) + salt).toFixed(2);
+  return str.slice(0, lastIndex) + bumped + str.slice(lastIndex + last.length);
+}
+function dedupeOptions(opts){
+  const seen = new Set();
+  return opts.map((opt, i) => {
+    let val = String(opt), salt = i + 2, guard = 0;
+    while (seen.has(val) && guard < 25){ val = bumpNumeric(String(opt), salt); salt += 3; guard++; }
+    seen.add(val);
+    return val;
+  });
+}
+function mc(id,subject,topic,q,opts,answer,exp,difficulty='ปานกลาง'){return {id,subject,topic,q,opts:dedupeOptions(opts),answer,exp,difficulty}}
 function makeQuestions(){
   const q=[]; let id=1;
   // Math - diverse, deterministic numerical questions
@@ -246,11 +299,22 @@ function renderDiagnostic(){
 }
 function startQuiz(type){
   if(type==='diagnostic') state.quiz={type,index:0,questions:sampleQuestions(10),answers:[],started:Date.now()};
-  if(type==='adaptive') state.quiz={type,index:0,questions:adaptiveSet(10),answers:[],started:Date.now(),score:0};
+  if(type==='adaptive') state.quiz={type,index:0,questions:adaptiveSet(10,adaptiveFilter),answers:[],started:Date.now(),score:0};
   if(type==='mock') state.quiz={type,index:0,questions:sampleQuestions(70),answers:[],started:Date.now(),timeLimit:180*60};
   renderQuiz();
 }
-function adaptiveSet(n){
+function adaptiveSet(n,filter={}){
+  // ผู้ใช้เลือกหัวข้อเจาะจงเอง: เน้นหัวข้อนั้นเป็นหลัก ผสมข้ออื่นในวิชาเดียวกันเล็กน้อยกันซ้ำ
+  if(filter.topic){
+    const primary=sampleQuestions(Math.max(1,n-2),{topic:filter.topic});
+    const rest=sampleQuestions(n,filter.subject?{subject:filter.subject}:{}).filter(q=>q.topic!==filter.topic);
+    return shuffled([...primary,...rest]).slice(0,n);
+  }
+  // ผู้ใช้เลือกแค่วิชา ไม่เจาะจงหัวข้อ: สุ่มทั้งวิชานั้น
+  if(filter.subject){
+    return shuffled(sampleQuestions(40,{subject:filter.subject})).slice(0,n);
+  }
+  // ไม่เลือกอะไรเลย: ให้ AI แนะนำอัตโนมัติเหมือนเดิม (จุดอ่อนที่สุด + วิชาคะแนนต่ำสุด + สุ่มทั่วไป)
   const a=analyze(); const list=[]; const byFocus=sampleQuestions(20,{topic:a.focus[0]?.topic}); list.push(...byFocus.slice(0,Math.ceil(n*.4))); list.push(...sampleQuestions(30,{subject:a.weakest[0]?.subject}).slice(0,Math.ceil(n*.3))); list.push(...sampleQuestions(30).slice(0,n-list.length)); return shuffled(list).slice(0,n);
 }
 function renderQuiz(){
@@ -270,9 +334,36 @@ function finishQuiz(){
   const qz=state.quiz; if(!qz)return; const recent=qz.answers.filter(Boolean); const correct=recent.filter((a,i)=>a.selected===qz.questions[i].answer).length; const score=Math.round(correct/qz.questions.length*100); if(qz.type==='mock'){data.history.push({id:'mock-'+Date.now(),subject:'Mock Exam',topic:'ภาพรวม',correct:score>=75,time:Math.round((Date.now()-qz.started)/1000),confidence:'รวม',mode:'mockFinal',score,ts:Date.now()});save()} state.quiz=null;
   const insights=analyze(); showModal(`<div class="eyebrow">RESULT • ${qz.type==='mock'?'MOCK EXAM':qz.type==='adaptive'?'ADAPTIVE':'DIAGNOSTIC'}</div><h2 style="margin:6px 0 14px">ผลของ ${esc(data.name)}</h2><div class="grid-3"><div class="mini-stat"><div class="label">คะแนน</div><div class="value">${score}%</div><small>${correct}/${qz.questions.length} ข้อ</small></div><div class="mini-stat"><div class="label">จุดที่ควรเร่ง</div><div class="value" style="font-size:18px">${esc(insights.focus[0]?.topic||'—')}</div><small>Priority #1</small></div><div class="mini-stat"><div class="label">จุดแข็ง</div><div class="value" style="font-size:18px">${esc(insights.strongest[0]?.subject||'—')}</div><small>ใช้รักษาคะแนน</small></div></div><div class="alert" style="margin:16px 0"><i data-lucide="sparkles"></i><span>${score>=75?'ทำได้ดี! ตอนนี้โฟกัสที่ความเร็วและโจทย์ยากขึ้น':'ยังมีแต้มให้ดึงขึ้นได้อีกมาก — AI ได้ปรับ Priority และ Study Plan ให้ตามข้อมูลล่าสุดแล้ว'}</span></div><div class="hero-actions"><button class="btn btn-primary" onclick="closeModal();setPage('plan')">ดูแผนติว</button><button class="btn" onclick="closeModal();setPage('adaptive')">ฝึกต่อ</button></div>`); icon(); render();
 }
+function selectAdaptiveSubject(s){adaptiveFilter = adaptiveFilter.subject===s ? {subject:null,topic:null} : {subject:s,topic:null}; renderAdaptive();}
+function selectAdaptiveTopic(t){adaptiveFilter.topic = adaptiveFilter.topic===t ? null : t; renderAdaptive();}
+function clearAdaptiveFilter(){adaptiveFilter={subject:null,topic:null}; renderAdaptive();}
 function renderAdaptive(){
   if(state.quiz?.type==='adaptive') return renderQuiz();
-  const a=analyze(); $('#content').innerHTML=`<div class="quiz-wrap"><div class="panel quiz-card"><div class="eyebrow">PERSONALIZED PRACTICE</div><h3 style="font-size:27px;margin:6px 0">Adaptive Quiz</h3><p class="muted">ระบบจะผสมโจทย์จากหัวข้อที่ AI มองว่าเสี่ยงที่สุดกับวิชาที่คะแนนต่ำสุด และปรับระดับให้ไม่ง่ายเกินไป</p><div class="grid-2" style="margin-top:16px"><div class="panel"><div class="muted tiny">AI Focus #1</div><h3 style="margin:5px 0">${esc(a.focus[0]?.topic||'ยังไม่มีข้อมูล')}</h3><div class="tag priority-high">${a.focus[0]?.score??0}%</div></div><div class="panel"><div class="muted tiny">Weakest Subject</div><h3 style="margin:5px 0">${esc(a.weakest[0]?.subject||'ยังไม่มีข้อมูล')}</h3><div class="tag priority-high">${a.weakest[0]?.score??0}%</div></div></div><button class="btn btn-primary btn-lg" style="margin-top:16px" onclick="startQuiz('adaptive')"><i data-lucide="brain-circuit"></i> เริ่ม Adaptive 10 ข้อ</button></div></div>`; icon();
+  const a=analyze(); const recommended=a.focus[0];
+  const subjectButtons=SUBJECTS.map(s=>{
+    const sc=scoreForSubject(s)??0; const active=adaptiveFilter.subject===s;
+    return `<button class="option-btn ${active?'selected':''}" onclick="selectAdaptiveSubject('${esc(s)}')"><span class="letter">${esc(s)}</span><span class="tag">${sc}%</span></button>`;
+  }).join('');
+  let topicSection='';
+  if(adaptiveFilter.subject){
+    topicSection=`<div class="muted tiny" style="margin:16px 0 8px">เลือกหัวข้อในวิชา “${esc(adaptiveFilter.subject)}” (จะเลือกหรือไม่เลือกก็ได้)</div><div class="grid-2">${TOPICS[adaptiveFilter.subject].map(t=>{
+      const sc=topicScore(t)??0; const active=adaptiveFilter.topic===t; const rec=recommended?.topic===t;
+      return `<div class="topic-chip ${active?'selected':''}" style="cursor:pointer" onclick="selectAdaptiveTopic('${esc(t)}')"><div><b>${esc(t)}</b>${rec?' <span class="tag priority-high">AI แนะนำ</span>':''}</div><span class="status-pill ${sc>=75?'status-good':sc>=55?'status-mid':'status-low'}">${sc}%</span></div>`;
+    }).join('')}</div>`;
+  }
+  const summary = adaptiveFilter.topic ? `${adaptiveFilter.subject} • ${adaptiveFilter.topic}` : adaptiveFilter.subject ? `${adaptiveFilter.subject} (สุ่มทุกหัวข้อในวิชานี้)` : `ให้ AI แนะนำอัตโนมัติ — ตอนนี้คือ ${recommended?.topic||'ยังไม่มีข้อมูล'} (${recommended?.score??0}%)`;
+  $('#content').innerHTML=`<div class="quiz-wrap"><div class="panel quiz-card">
+    <div class="eyebrow">PERSONALIZED PRACTICE</div>
+    <h3 style="font-size:27px;margin:6px 0">Adaptive Quiz</h3>
+    <p class="muted">เลือกวิชา/หัวข้อที่อยากฝึกเองได้อิสระ — % ข้างๆ คือสถิติที่ AI วิเคราะห์จากข้อมูลของคุณ ใช้เป็นตัวช่วยตัดสินใจเฉยๆ ไม่บังคับเลือก</p>
+    <div class="grid-2" style="margin-top:16px">${subjectButtons}</div>
+    ${topicSection}
+    <div class="alert" style="margin-top:16px"><i data-lucide="sparkles"></i><span>กำลังจะฝึก: <b>${esc(summary)}</b></span></div>
+    <div class="hero-actions" style="margin-top:8px">
+      <button class="btn btn-primary btn-lg" onclick="startQuiz('adaptive')"><i data-lucide="brain-circuit"></i> เริ่ม Adaptive 10 ข้อ</button>
+      ${adaptiveFilter.subject?`<button class="btn" onclick="clearAdaptiveFilter()">ล้างตัวเลือก / ให้ AI เลือกให้</button>`:''}
+    </div>
+  </div></div>`; icon();
 }
 function renderMock(){
   if(state.quiz?.type==='mock') return renderQuiz();
@@ -292,12 +383,32 @@ async function tutorReply(t){
   const a=analyze(); const focus=a.focus[0];
   if(data.useRemoteAI&&data.aiEndpoint){try{const res=await fetch(data.aiEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:t,profile:{name:data.name,email:data.email,daysLeft:daysLeft(),analysis:a,history:data.history.slice(-50)}})});if(res.ok){const j=await res.json();if(j.reply)return j.reply}}catch(e){/* fall back locally */}}
   const low=t.toLowerCase();
-  if(low.includes('อ่าน')||low.includes('ควร')||low.includes('prior')) return `จากข้อมูลล่าสุด ฉันจะจัดลำดับให้แบบนี้:\n1) ${focus?.topic||'ทำ Diagnostic ก่อน'} — ${focus?.score??0}% → จุดที่ดึงคะแนนได้เร็วที่สุด\n2) ${a.focus[1]?.topic||'หัวข้อที่ 2'} — ${a.focus[1]?.score??0}%\n3) ${a.weakest[0]?.subject||'วิชาที่คะแนนต่ำสุด'} — ฝึกโจทย์จับเวลา\n\nหลักคิดคือ “แก้จุดอ่อนที่ให้คะแนนกลับมาเร็ว” ไม่ใช่อ่านทุกบทเท่ากัน`;
-  if(low.includes('โจทย์')||low.includes('ข้อ')) {const qs=sampleQuestions(3,{topic:focus?.topic});return `ได้เลย นี่คือ 3 แนวสำหรับฝึก ${focus?.topic||'หัวข้อที่อ่อน'}:\n\n${qs.map((q,i)=>`${i+1}. ${q.q}\n   A) ${q.opts[0]}  B) ${q.opts[1]}  C) ${q.opts[2]}  D) ${q.opts[3]}`).join('\n\n')}\n\nส่งคำตอบมาเป็น 1A 2C 3B แล้วฉันจะวิเคราะห์ให้`}
-  if(low.includes('สอน')||low.includes('อธิบาย')) return `มาเริ่มจาก ${focus?.topic||'พื้นฐาน'} แบบสั้นก่อน:\n\n• จำแก่น: เข้าใจ “สิ่งที่โจทย์ให้ + สิ่งที่โจทย์ถาม” ก่อนเลือกสูตร\n• ทำขั้นตอนให้ชัด 1 → 2 → 3 เพื่อไม่เสียคะแนนจากการคำนวณ\n• จากนั้นทำโจทย์ 2 ระดับ: ง่ายเพื่อความแม่น และจับเวลาเพื่อความเร็ว\n\nถ้าบอกหัวข้อที่อยากเรียน เช่น “อนุพันธ์” หรือ “ไฟฟ้า” ฉันจะสรุปเป็นบทติวพร้อมโจทย์ให้`;
+  const mentionedTopic=findTopicInText(t);
+  if(mentionedTopic) state.tutorLastTopic=mentionedTopic; // จำหัวข้อไว้ ถ้าถามต่อแบบไม่ระบุหัวข้อซ้ำ
+
+  if(/^(สวัสดี|หวัดดี|หวัดดีครับ|หวัดดีค่ะ|hi|hello)/i.test(t.trim())) return `สวัสดี ${data.name||'เพื่อน'} 👋 อยากให้ช่วยเรื่องไหนก่อนดี พิมพ์ชื่อหัวข้อได้เลย (เช่น "ไฟฟ้า") หรือขอ "สูตร<ชื่อหัวข้อ>" ก็ได้`;
+  if(/ขอบคุณ|thank/i.test(low)) return `ยินดีเสมอ 🙌 อยากฝึกต่อ ลองไปที่ Adaptive Quiz แล้วเลือกหัวข้อที่เพิ่งคุยกันได้เลย`;
+
+  if(low.includes('สูตร')){
+    const topic=mentionedTopic||state.tutorLastTopic||focus?.topic;
+    const list=topic&&FORMULAS[topic];
+    if(list) return `สูตรหลักของ "${topic}":\n\n${list.map(f=>'• '+f).join('\n')}\n\nอยากให้สร้างโจทย์ที่ใช้สูตรนี้ไหม พิมพ์ "สร้างโจทย์${topic}" ได้เลย`;
+    return `บอกชื่อหัวข้อที่อยากได้สูตรมาด้วยนะ เช่น "ขอสูตรไฟฟ้า" หรือ "ขอสูตรอนุพันธ์"`;
+  }
+  if(mentionedTopic&&(low.includes('สอน')||low.includes('อธิบาย')||low.includes('คือ')||low.includes('เรียน'))){
+    const list=FORMULAS[mentionedTopic];
+    return `มาดู "${mentionedTopic}" กัน:\n\n${list?list.map(f=>'• '+f).join('\n')+'\n\n':''}จำแก่น: เข้าใจ "สิ่งที่โจทย์ให้ + สิ่งที่โจทย์ถาม" ก่อนเลือกสูตร แล้วทำขั้นตอนให้ชัด 1→2→3\n\nลองทำโจทย์จากหัวข้อนี้เพื่อเช็คความเข้าใจ พิมพ์ "สร้างโจทย์${mentionedTopic}" ได้เลย`;
+  }
+  if(low.includes('โจทย์')||low.includes('สร้างข้อ')){
+    const topic=mentionedTopic||focus?.topic;
+    const qs=sampleQuestions(3,{topic});
+    return `ได้เลย นี่คือ 3 แนวสำหรับฝึก ${topic||'หัวข้อที่อ่อน'}:\n\n${qs.map((q,i)=>`${i+1}. ${q.q}\n   A) ${q.opts[0]}  B) ${q.opts[1]}  C) ${q.opts[2]}  D) ${q.opts[3]}`).join('\n\n')}\n\nส่งคำตอบมาเป็น 1A 2C 3B แล้วฉันจะวิเคราะห์ให้`;
+  }
+  if(low.includes('อ่าน')||low.includes('ควร')||low.includes('prior')) return `จากข้อมูลล่าสุด ฉันจะจัดลำดับให้แบบนี้:\n1) ${focus?.topic||'ทำ Diagnostic ก่อน'} — ${focus?.score??0}% → จุดที่ดึงคะแนนได้เร็วที่สุด\n2) ${a.focus[1]?.topic||'หัวข้อที่ 2'} — ${a.focus[1]?.score??0}%\n3) ${a.weakest[0]?.subject||'วิชาที่คะแนนต่ำสุด'} — ฝึกโจทย์จับเวลา\n\nหลักคิดคือ "แก้จุดอ่อนที่ให้คะแนนกลับมาเร็ว" ไม่ใช่อ่านทุกบทเท่ากัน`;
   if(low.includes('เวลา')||low.includes('จับ')) return `สำหรับการจัดเวลา ฉันแนะนำกติกา 90 วินาที:\n\nโจทย์ง่าย → เก็บทันที\nโจทย์กลาง → ให้เวลาประมาณ 2–3 นาที\nโจทย์ที่ติด → ทำเครื่องหมายแล้วข้าม\n\nเป้าคือไม่ให้ข้อยาก 1 ข้อกินเวลาหลายข้อที่คุณทำได้`;
-  if(low.includes('ผิด')||low.includes('วิเคราะห์')) return `จากข้อมูลของคุณ จุดที่ควรดูคือ “ผิดเพราะไม่รู้ / คำนวณ / อ่านโจทย์ / ช้า / เดา” ฉันแนะนำให้บอกฉันชื่อโจทย์หรือส่งคำตอบที่ทำมา แล้วฉันจะแยกสาเหตุให้ทีละขั้น\n\nตอนนี้หัวข้อเสี่ยงสุดคือ ${focus?.topic||'ยังไม่มีข้อมูล'}`;
-  return `ฉันรับคำถามแล้ว 👌\nจากโปรไฟล์ปัจจุบัน จุดที่ฉันกำลังจับตาคือ ${focus?.topic||'ยังไม่มีข้อมูล'} และ ${a.focus[1]?.topic||'หัวข้อรอง'}\n\nลองถามแบบเจาะจง เช่น “สอน ${focus?.topic||'แคลคูลัส'}” หรือ “สร้างโจทย์ 5 ข้อ”`;
+  if(low.includes('ผิด')||low.includes('วิเคราะห์')) return `จากข้อมูลของคุณ จุดที่ควรดูคือ "ผิดเพราะไม่รู้ / คำนวณ / อ่านโจทย์ / ช้า / เดา" บอกฉันชื่อโจทย์หรือหัวข้อที่ทำผิด แล้วฉันจะช่วยแยกสาเหตุทีละขั้น\n\nตอนนี้หัวข้อเสี่ยงสุดคือ ${focus?.topic||'ยังไม่มีข้อมูล'}`;
+
+  return `รับคำถามแล้วครับ: "${t}"\n\nตอนนี้ยังไม่มีคำตอบสำเร็จรูปสำหรับคำถามนี้ในโหมด local engine (ฟรี ไม่ใช้ backend) — ลองถามให้เจาะจงขึ้น เช่น ระบุชื่อหัวข้อ ("ไฟฟ้า", "อนุพันธ์") หรือพิมพ์ "ขอสูตร<หัวข้อ>", "สร้างโจทย์<หัวข้อ>"\n\nถ้าอยากได้ AI ที่เข้าใจภาษาธรรมชาติเต็มรูปแบบ ต่อ Remote AI ของคุณเองได้ที่ ตั้งค่า AI → AI Connection`;
 }
 function renderPlan(){
   const plan=generatePlan(); $('#content').innerHTML=`<div class="grid-2"><div class="panel"><div class="panel-head"><h3>AI Priority Engine</h3><span class="tag">Adaptive</span></div><p class="muted tiny">ระบบจัดอันดับจากคะแนนปัจจุบัน + หัวข้ออ่อน + เวลาที่เหลือ + ความสำคัญเชิงสนามสอบ</p>${plan.focus.map((x,i)=>`<div class="topic-chip"><div><b>#${i+1} ${esc(x.topic)}</b><div class="muted tiny">${esc(x.subject)} • ปัจจุบัน ${x.score}%</div></div><span class="priority ${i<2?'priority-high':i<4?'priority-mid':'priority-low'}">${i<2?'HIGH':i<4?'MED':'MAINTAIN'}</span></div>`).join('')}</div><div class="panel"><div class="panel-head"><h3>วันนี้ทำอะไรดี?</h3><span class="tag">${daysLeft()??'—'} วัน</span></div>${plan.today.map(t=>`<div class="recommendation"><div class="icon-wrap"><i data-lucide="${t.icon}"></i></div><div><b>${esc(t.title)}</b><p>${esc(t.detail)}</p></div></div>`).join('')}</div></div><div class="panel"><div class="panel-head"><h3>แผน 7 วัน</h3><button class="btn" onclick="regeneratePlan()"><i data-lucide="refresh-cw"></i> รีคำนวณ</button></div><div class="plan-list">${plan.days.map(d=>`<div class="plan-day"><div class="day-badge"><b>DAY ${d.day}</b><small>${esc(d.label)}</small></div><div class="plan-focus"><b>${esc(d.focus)}</b><small>${esc(d.detail)}</small></div><span class="tag">${d.minutes} นาที</span></div>`).join('')}</div></div>`; icon();
